@@ -23,7 +23,17 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - name: Testar interface móvel e desktop
         run: |
-          python3 -m http.server 8000 > /tmp/server.log 2>&1 &
+          python3 -u - > /tmp/server.log 2>&1 <<'PY' &
+          from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+          class Handler(SimpleHTTPRequestHandler):
+              def do_GET(self):
+                  if self.path == '/test-unavailable':
+                      self.send_error(503)
+                  else:
+                      super().do_GET()
+          ThreadingHTTPServer(('127.0.0.1', 8000), Handler).serve_forever()
+          PY
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8000/ >/dev/null && break; sleep 1; done
           node --input-type=module <<'JS'
           import { chromium, webkit, devices } from 'playwright';
           import assert from 'node:assert/strict';
@@ -33,20 +43,25 @@ jobs:
               const ctx=await browser.newContext(device);
               const page=await ctx.newPage();
               await page.route('https://cdn.jsdelivr.net/**',route=>route.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:'export function createClient(){return {auth:{getSession:async()=>({data:{session:null}})}}}'}));
-              await page.goto('http://localhost:8000/');
+              await page.goto('http://127.0.0.1:8000/');
               await page.locator('#auth').waitFor({state:'visible'});
               assert.equal(await page.title(),'Entre Nós Messenger');
               await page.selectOption('#theme','dark');
               await page.waitForFunction(()=>localStorage.getItem('en-theme')==='dark');
               await page.reload();
               assert.equal(await page.locator('#theme').inputValue(),'dark');
-              const manifest=await page.request.get('http://localhost:8000/manifest.webmanifest');
+              const manifest=await page.request.get('http://127.0.0.1:8000/manifest.webmanifest');
               assert.equal(manifest.status(),200);
               assert.equal((await manifest.json()).display,'standalone');
               await page.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:15000});
               await ctx.setOffline(true);
-              await page.goto('http://localhost:8000/');
+              await page.locator('#connection-status').waitFor({state:'visible',timeout:15000});
+              assert.match(await page.locator('#connection-status').innerText(),/sem conexão/i);
+              await ctx.setOffline(false);
+              await page.locator('#connection-status').waitFor({state:'hidden',timeout:15000});
+              await page.goto('http://127.0.0.1:8000/test-unavailable');
               assert.match(await page.locator('body').innerText(),/sem conexão/i);
+              assert.equal(await page.locator('#auth').count(),0);
               console.log('PASS: '+name+' — interface, tema, manifesto e tela offline (backend simulado)');
             } finally {await browser.close()}
           }
