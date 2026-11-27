@@ -40,8 +40,8 @@ jobs:
                   applicationId 'br.com.entrenos.messenger'
                   minSdk 23
                   targetSdk 34
-                  versionCode 4
-                  versionName '0.7-beta'
+                  versionCode 5
+                  versionName '0.8-beta'
               }
           }
           EOF
