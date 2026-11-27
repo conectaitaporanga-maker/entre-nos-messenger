@@ -40,14 +40,15 @@ jobs:
                   applicationId 'br.com.entrenos.messenger'
                   minSdk 23
                   targetSdk 34
-                  versionCode 1
-                  versionName '0.4-beta'
+                  versionCode 2
+                  versionName '0.5-beta'
               }
           }
           EOF
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.READ_CONTACTS"/>
             <application android:label="Entre Nós Messenger" android:icon="@drawable/logo" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false">
               <activity android:name=".MainActivity" android:exported="true">
                 <intent-filter>
@@ -74,13 +75,28 @@ jobs:
           import android.content.Intent;
           import android.net.Uri;
           import android.widget.Toast;
+          import android.widget.LinearLayout;
+          import android.widget.Button;
+          import android.database.Cursor;
+          import android.provider.ContactsContract;
+          import android.content.pm.PackageManager;
+          import android.app.AlertDialog;
+          import java.util.ArrayList;
+          import java.util.LinkedHashMap;
           public class MainActivity extends Activity {
             private WebView web;
             private static final String HOME="https://entre-nos-messenger.onrender.com/";
             @Override public void onCreate(Bundle state){
               super.onCreate(state);
               web=new WebView(this);
-              setContentView(web);
+              LinearLayout layout=new LinearLayout(this);
+              layout.setOrientation(LinearLayout.VERTICAL);
+              Button agenda=new Button(this);
+              agenda.setText("Agenda telefônica • Convidar");
+              agenda.setOnClickListener(v->openAgenda());
+              layout.addView(agenda);
+              layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+              setContentView(layout);
               WebSettings s=web.getSettings();
               s.setJavaScriptEnabled(true);
               s.setDomStorageEnabled(true);
@@ -100,6 +116,33 @@ jobs:
                 }
               });
               if(state==null || web.restoreState(state)==null)web.loadUrl(HOME);
+            }
+            private void openAgenda(){
+              if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
+                new AlertDialog.Builder(this).setTitle("Acesso opcional à agenda").setMessage("Os nomes e números ficam neste aparelho. Escolha um contato para abrir um convite no aplicativo de SMS. Nenhuma mensagem será enviada automaticamente.").setNegativeButton("Cancelar",null).setPositiveButton("Permitir",(d,w)->requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS},41)).show();
+                return;
+              }
+              showAgenda();
+            }
+            @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+              super.onRequestPermissionsResult(request,permissions,results);
+              if(request==41 && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED)showAgenda();
+            }
+            private void showAgenda(){
+              LinkedHashMap<String,String> items=new LinkedHashMap<>();
+              try(Cursor c=getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,ContactsContract.CommonDataKinds.Phone.NUMBER},null,null,ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME+" ASC")){
+                if(c!=null)while(c.moveToNext()){
+                  String phone=c.getString(1);
+                  if(phone!=null && !phone.trim().isEmpty())items.put(c.getString(0)+" — "+phone,phone);
+                }
+              }catch(Exception e){Toast.makeText(this,"Não foi possível acessar a agenda.",Toast.LENGTH_LONG).show();return;}
+              if(items.isEmpty()){Toast.makeText(this,"Nenhum contato com telefone encontrado.",Toast.LENGTH_LONG).show();return;}
+              String[] labels=items.keySet().toArray(new String[0]);
+              new AlertDialog.Builder(this).setTitle("Agenda local — escolha para convidar").setItems(labels,(d,i)->{
+                Intent intent=new Intent(Intent.ACTION_SENDTO,Uri.fromParts("smsto",items.get(labels[i]),null));
+                intent.putExtra("sms_body","Conheça o Entre Nós Messenger: https://entre-nos-messenger.onrender.com/");
+                try{startActivity(intent);}catch(Exception e){Toast.makeText(this,"Nenhum aplicativo de SMS disponível.",Toast.LENGTH_LONG).show();}
+              }).setNegativeButton("Fechar",null).show();
             }
             @Override protected void onSaveInstanceState(Bundle out){web.saveState(out);super.onSaveInstanceState(out);}
             @Override public void onBackPressed(){if(web.canGoBack())web.goBack();else super.onBackPressed();}
