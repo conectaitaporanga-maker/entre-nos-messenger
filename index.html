@@ -19,7 +19,7 @@ $('settingsBtn').onclick=()=>showScreen('settings');$('closeSettings').onclick=(
 function backChat(){if(activeCall){msg('Encerre a chamada antes de voltar.');return}peer=null;generation++;$('picker').hidden=true;showScreen('contactScreen')}
 $('backChat').onclick=backChat;window.addEventListener('en-back',backChat);
 function requestAgenda(prompt){if(!user)return;window.dispatchEvent(new CustomEvent('en-agenda-request',{detail:{prompt}}));}
-$('syncAgenda').onclick=()=>requestAgenda(true);
+$('syncAgenda').onclick=()=>requestAgenda(true);window.addEventListener('en-native-ready',()=>requestAgenda(false));
 window.addEventListener('en-agenda',e=>{if(!user)return;agenda=Array.isArray(e.detail)?e.detail:[];renderAgenda()});
 function renderAgenda(){const list=$('localContacts');list.replaceChildren();const q=$('search').value.toLowerCase();$('agendaStatus').textContent=agenda.length?agenda.length+' contatos locais • convites por SMS':'Agenda não disponível ou sem contatos. Autorize no Android.';for(const p of agenda.filter(p=>String(p.name).toLowerCase().includes(q)||String(p.phone).includes(q))){const b=document.createElement('button');b.textContent=p.name+' · Convidar';b.onclick=()=>{if(confirm('Abrir convite para '+p.name+'?'))window.dispatchEvent(new CustomEvent('en-agenda-invite',{detail:{phone:p.phone}}))};list.append(b)}}
 $('search').oninput=()=>{drawContacts();renderAgenda()};
