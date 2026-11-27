@@ -40,19 +40,21 @@ jobs:
                   applicationId 'br.com.entrenos.messenger'
                   minSdk 23
                   targetSdk 34
-                  versionCode 7
-                  versionName '0.9.1-beta'
+                  versionCode 8
+                  versionName '0.9.2-beta'
               }
           }
           EOF
           cat > android/app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+            <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
             <uses-permission android:name="android.permission.READ_CONTACTS"/>
             <uses-permission android:name="android.permission.RECORD_AUDIO"/>
             <uses-permission android:name="android.permission.CAMERA"/>
             <application android:label="Entre Nós Messenger" android:icon="@drawable/logo" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:usesCleartextTraffic="false" android:allowBackup="false">
-              <activity android:name=".MainActivity" android:exported="true">
+              <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
                   <category android:name="android.intent.category.LAUNCHER"/>
@@ -92,6 +94,8 @@ jobs:
             private static final String HOME="https://entre-nos-messenger.onrender.com/";
             @Override public void onCreate(Bundle state){
               super.onCreate(state);
+              setupNotifications();
+              applyCallIntent(getIntent());
               web=new WebView(this);
               setContentView(web);
               WebSettings s=web.getSettings();
@@ -137,11 +141,11 @@ jobs:
                 web.setWebViewClient(new WebViewClient(){
                 @Override public void onPageFinished(WebView v,String url){
                   if(!trusted(url))return;
-                  v.evaluateJavascript("(function(){if(window.enNativeReady)return;window.enNativeReady=true;window.addEventListener('en-agenda-request',e=>{location.href='https://entre-nos-messenger.onrender.com/__native/agenda?prompt='+(e.detail.prompt?'1':'0')});window.addEventListener('en-agenda-invite',e=>{location.href='https://entre-nos-messenger.onrender.com/__native/invite?phone='+encodeURIComponent(e.detail.phone)});window.dispatchEvent(new Event('en-native-ready'));})()",null);
+                  v.evaluateJavascript("(function(){if(window.enNativeReady)return;window.enNativeReady=true;window.addEventListener('en-agenda-request',e=>{location.href='https://entre-nos-messenger.onrender.com/__native/agenda?prompt='+(e.detail.prompt?'1':'0')});window.addEventListener('en-agenda-invite',e=>{location.href='https://entre-nos-messenger.onrender.com/__native/invite?phone='+encodeURIComponent(e.detail.phone)});window.addEventListener('en-native-notification-permission',()=>{location.href='https://entre-nos-messenger.onrender.com/__native/notifications'});window.addEventListener('en-native-alert',e=>{location.href='https://entre-nos-messenger.onrender.com/__native/alert?kind='+encodeURIComponent(e.detail.kind)+'&id='+encodeURIComponent(e.detail.id)});window.dispatchEvent(new Event('en-native-ready'));})()",null);
                 }
                 @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r){
                   Uri u=r.getUrl();
-                  if(r.isForMainFrame()&&trusted(v.getUrl())&&trusted(u.toString())&&u.getPath()!=null&&u.getPath().startsWith("/__native/")){if("/__native/agenda".equals(u.getPath())){if("1".equals(u.getQueryParameter("prompt")))openAgenda();else if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED)showAgenda();}else if("/__native/invite".equals(u.getPath()))invitePhone(u.getQueryParameter("phone"));return true;}
+                  if(r.isForMainFrame()&&trusted(v.getUrl())&&trusted(u.toString())&&u.getPath()!=null&&u.getPath().startsWith("/__native/")){if("/__native/agenda".equals(u.getPath())){if("1".equals(u.getQueryParameter("prompt")))openAgenda();else if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)==PackageManager.PERMISSION_GRANTED)showAgenda();}else if("/__native/invite".equals(u.getPath()))invitePhone(u.getQueryParameter("phone"));else if("/__native/notifications".equals(u.getPath()))requestAlerts();else if("/__native/alert".equals(u.getPath()))postAlert(u.getQueryParameter("kind"),u.getQueryParameter("id"));return true;}
                   if("https".equals(u.getScheme()) && "entre-nos-messenger.onrender.com".equals(u.getHost()) && (u.getPort()==-1 || u.getPort()==443))return false;
                   if("https".equals(u.getScheme()) && r.isForMainFrame()){
                     try{startActivity(new Intent(Intent.ACTION_VIEW,u));}catch(Exception e){Toast.makeText(MainActivity.this,"Não foi possível abrir o link.",Toast.LENGTH_SHORT).show();}
@@ -151,6 +155,45 @@ jobs:
               });
               }
               if(state==null || web.restoreState(state)==null)web.loadUrl(HOME);
+            }
+            private void setupNotifications(){
+              if(android.os.Build.VERSION.SDK_INT<26)return;
+              android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);
+              for(String id:new String[]{"messages","calls","silent"}){
+                android.app.NotificationChannel ch=new android.app.NotificationChannel("en_"+id,id.equals("calls")?"Chamadas recebidas":id.equals("messages")?"Mensagens recebidas":"Avisos silenciosos",id.equals("silent")?android.app.NotificationManager.IMPORTANCE_DEFAULT:android.app.NotificationManager.IMPORTANCE_HIGH);
+                ch.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);
+                if(id.equals("silent"))ch.setSound(null,null);
+                else if(id.equals("calls"))ch.setSound(android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE),new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build());
+                nm.createNotificationChannel(ch);
+              }
+            }
+            private void requestAlerts(){
+              if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},71);return;}
+              if(android.os.Build.VERSION.SDK_INT>=34&&!getSystemService(android.app.NotificationManager.class).canUseFullScreenIntent()){
+                new AlertDialog.Builder(this).setTitle("Chamadas em tela cheia").setMessage("Permita avisos em tela cheia para chamadas na tela bloqueada, se desejar.").setNegativeButton("Agora não",null).setPositiveButton("Configurar",(d,w)->{try{startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,Uri.parse("package:"+getPackageName())));}catch(Exception e){}}).show();
+              }else Toast.makeText(this,"Notificações disponíveis conforme ajustes do Android.",Toast.LENGTH_SHORT).show();
+            }
+            private void applyCallIntent(Intent intent){
+              boolean call=intent!=null&&intent.getBooleanExtra("incoming_call",false);
+              if(android.os.Build.VERSION.SDK_INT>=27){setShowWhenLocked(call);setTurnScreenOn(call);}
+              else if(call)getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED|android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+              else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED|android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
+            }
+            @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);applyCallIntent(intent);}
+            private void postAlert(String kind,String id){
+              if(kind==null||id==null)return;
+              android.app.NotificationManager nm=getSystemService(android.app.NotificationManager.class);
+              if("cancel_call".equals(kind)){nm.cancel(42);applyCallIntent(null);return;}
+              if(!kind.matches("message|message_silent|call|call_silent"))return;
+              if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)return;
+              boolean call=kind.startsWith("call"),silent=kind.endsWith("_silent");
+              Intent open=new Intent(this,MainActivity.class).putExtra("incoming_call",call).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP|Intent.FLAG_ACTIVITY_CLEAR_TOP);
+              android.app.PendingIntent pi=android.app.PendingIntent.getActivity(this,call?42:43,open,android.app.PendingIntent.FLAG_UPDATE_CURRENT|android.app.PendingIntent.FLAG_IMMUTABLE);
+              android.app.Notification.Builder b=android.os.Build.VERSION.SDK_INT>=26?new android.app.Notification.Builder(this,"en_"+(silent?"silent":call?"calls":"messages")):new android.app.Notification.Builder(this);
+              b.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Entre Nós Messenger").setContentText(call?"Chamada recebida — toque para atender":"Nova mensagem — toque para abrir").setContentIntent(pi).setAutoCancel(true).setVisibility(android.app.Notification.VISIBILITY_PRIVATE).setCategory(call?android.app.Notification.CATEGORY_CALL:android.app.Notification.CATEGORY_MESSAGE).setPriority(android.app.Notification.PRIORITY_HIGH);
+              if(android.os.Build.VERSION.SDK_INT<26&&!silent)b.setSound(android.media.RingtoneManager.getDefaultUri(call?android.media.RingtoneManager.TYPE_RINGTONE:android.media.RingtoneManager.TYPE_NOTIFICATION));
+              if(call){if(android.os.Build.VERSION.SDK_INT>=26)b.setTimeoutAfter(90000);if(!silent&&(android.os.Build.VERSION.SDK_INT<34||nm.canUseFullScreenIntent()))b.setFullScreenIntent(pi,true);}
+              nm.notify(call?42:1000+(id.hashCode()&0x3fffffff),b.build());
             }
             private void openAgenda(){
               if(checkSelfPermission(android.Manifest.permission.READ_CONTACTS)!=PackageManager.PERMISSION_GRANTED){
@@ -162,6 +205,7 @@ jobs:
             @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
               super.onRequestPermissionsResult(request,permissions,results);
               if(request==63&&audioRequest!=null){PermissionRequest pending=audioRequest;audioRequest=null;boolean granted=results.length>0;for(int value:results)if(value!=PackageManager.PERMISSION_GRANTED)granted=false;if(granted)pending.grant(pending.getResources());else pending.deny();}
+              if(request==71&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)requestAlerts();
               if(request==41 && results.length>0 && results[0]==PackageManager.PERMISSION_GRANTED)showAgenda();
             }
             @Override protected void onActivityResult(int request,int result,Intent data){
