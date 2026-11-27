@@ -7,6 +7,7 @@ body{height:100dvh;display:flex;flex-direction:column;overflow:hidden}header{fle
 import {createClient} from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
 const db=createClient('https://uivonjnbeerldnsqzqkk.supabase.co','sb_publishable_srxVYximvO5LmfvTHNkbPA_lraZaboE');
 const $=id=>document.getElementById(id);let user=null,peer=null,channel=null,people=[],generation=0,authBusy=false,sending=false,contactGeneration=0;
+const msg=s=>{$('notice').textContent=s||''};const fail=e=>{const m=e.message||String(e);msg(/invalid login credentials/i.test(m)?'E-mail ou senha incorretos.':/email not confirmed/i.test(m)?'Confirme seu e-mail antes de entrar.':/failed to fetch|network|load failed/i.test(m)?'Falha de conexão. Confira a internet e tente novamente.':m)};const safe=fn=>async(...a)=>{try{await fn(...a)}catch(e){fail(e)}};
 let soundContext=null,ringTimer=null,ringNodes=new Set(),heardMessages=new Set(),soundUser=null,soundSince=null,soundPolling=false;
 function soundPrefs(){try{return JSON.parse(localStorage.getItem('en-sounds-'+(user?.id||'guest'))||'{}')}catch{return {}}}
 function readSoundPrefs(){const p=soundPrefs();$('popupMessage').checked=p.popup!==false;$('messageSound').checked=p.message!==false;$('callSound').checked=p.call!==false}
@@ -30,7 +31,6 @@ $('popupMessage').onchange=saveSounds;$('enableNativeAlerts').onclick=()=>window
 $('testMessageSound').onclick=async()=>{unlockSound();await soundContext?.resume().catch(()=>{});messageTone()};
 $('testCallSound').onclick=async()=>{unlockSound();await soundContext?.resume().catch(()=>{});ringTone()};
 setInterval(()=>pollMessageSounds().catch(()=>{}),5000);
-const msg=s=>{$('notice').textContent=s||''};const fail=e=>{const m=e.message||String(e);msg(/invalid login credentials/i.test(m)?'E-mail ou senha incorretos.':/email not confirmed/i.test(m)?'Confirme seu e-mail antes de entrar.':/failed to fetch|network|load failed/i.test(m)?'Falha de conexão. Confira a internet e tente novamente.':m)};const safe=fn=>async(...a)=>{try{await fn(...a)}catch(e){fail(e)}};
 function theme(){const t=$('theme').value;const dark=t==='dark';document.body.style.setProperty('--bg',dark?'#111b21':'#edf4f1');document.body.style.setProperty('--panel',dark?'#202c33':'#fff');document.body.style.setProperty('--fg',dark?'#e9edef':'#172923');document.body.style.setProperty('--accent',({green:'#087f70',dark:'#176c61',blue:'#245ab3',purple:'#753bc0'})[t]);localStorage.setItem('en-theme',t)}$('theme').value=localStorage.getItem('en-theme')||'green';theme();$('theme').onchange=theme;
 function displayOwnName(name){$('me').textContent=name;$('homeName').textContent=name;$('homeInitial').textContent=name.trim().slice(0,1).toUpperCase()||'👤'}
 function editOwnName(){if(!user)return;$('newName').value=$('homeName').textContent;$('nameError').textContent='';$('nameDialog').showModal();$('newName').focus();$('newName').select()}
